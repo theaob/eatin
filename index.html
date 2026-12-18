@@ -93,6 +93,8 @@ h2.big { font-family: var(--font-display); font-weight: 800; font-size: 40px; ma
 .reward.unlock { background: rgba(60,255,220,.1); border-color: rgba(60,255,220,.5); }
 .ask { display: grid; gap: 8px; padding: 12px; background: var(--well); border: 1.5px solid var(--well-line); border-radius: 14px; }
 .ask b { color: #fff; }
+.chip.priced { opacity: .8; }
+.chip.priced .coin { width: 9px; height: 9px; border-width: 1.5px; margin: 0 3px 0 4px; box-shadow: none; }
 .chip.locked::before { content: ""; display: inline-block; width: 9px; height: 10px; margin-right: 5px; vertical-align: -1px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 10' shape-rendering='crispEdges'%3E%3Cpath fill='%23b9b3e6' d='M2 0h5v1H2zM1 1h2v3H1zM6 1h2v3H6zM0 4h9v6H0z'/%3E%3Cpath fill='%23140c30' d='M4 6h1v2H4z'/%3E%3C/svg%3E") no-repeat; }
 /* First launch: only the logo, the line about the game and Play. */
 .menu-card.first .menu-picks, .menu-card.first .menu-row, .menu-card.first .wallet, .menu-card.first .event { display: none !important; }
@@ -108,6 +110,7 @@ h2.big { font-family: var(--font-display); font-weight: 800; font-size: 40px; ma
 .chip { font: 800 13px var(--font-body); color: #cfcaf5; background: transparent; border: 1.5px solid rgba(233,230,255,.25); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
 .chip[aria-pressed="true"] { color: var(--mint); border-color: var(--mint); box-shadow: 0 0 12px rgba(60,255,220,.45), inset 0 0 10px rgba(60,255,220,.2); }
 .chip:disabled { opacity: .45; cursor: default; }
+.btn:disabled { opacity: .45; cursor: default; filter: grayscale(.6); box-shadow: none; }
 .chip:focus-visible, .btn2:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
 .hint { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.4; min-height: 1.4em; }
 .menu-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; }
@@ -275,6 +278,7 @@ h2.big { font-family: var(--font-display); font-weight: 800; font-size: 40px; ma
     <h2 class="big">Paused</h2>
     <p class="lede" id="pauseInfo"></p>
     <button class="btn" id="resumeBtn" type="button">Resume</button>
+    <button class="btn alt" id="finishBtn" type="button" hidden>Finish round</button>
     <div class="row2"><button class="btn alt" id="restartBtn" type="button">Restart</button><button class="btn alt" id="quitBtn" type="button">Quit</button></div>
     <button class="btn2" id="pauseSettingsBtn" type="button">Settings</button>
   </div>
@@ -348,7 +352,8 @@ const save = Object.assign({
   streak: { last: '', days: 0, best: 0 },  // days in a row with a finished round (the player's own calendar days)
   hours: [],     // local hour of the first round on each of the last few days (for the reminder)
   week: null,    // weekly event goal progress
-  remind: null   // streak reminder on Android: null = never asked, true / false
+  remind: null,  // streak reminder on Android: null = never asked, true / false
+  bought: []     // modes bought with coins (PRICED)
 }, (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } })());
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 
@@ -403,14 +408,18 @@ function applyWeek(rs) {   // returns the prize if this round finished the goal
 // The first launch shows just Play (Classic in the City). Other modes, maps and night
 // open over the first three rounds, each with a small "unlocked" moment on the results.
 const UNLOCKS = { cleanup: 1, beach: 1, battle: 2, fair: 2, night: 2, daily: 3, snow: 3 };
-const unlocked = id => (save.rec.rounds || 0) >= (UNLOCKS[id] || 0);
+// Some modes are bought with coins instead, and only with coins: no ads, no purchases.
+const PRICED = { free: 1500 };
+const unlocked = id => PRICED[id] ? save.bought.includes(id) : (save.rec.rounds || 0) >= (UNLOCKS[id] || 0);
+const FREE_DAY = 480;   // seconds for one afternoon-to-dusk-and-back sky cycle in Free roam
 
 // ---------- modes ----------
 const MODES = {
   classic: { name: 'Classic', time: 120, rivals: true, respawn: true, events: true, hint: 'Two minutes against 7 rival holes. Most points wins.' },
   cleanup: { name: 'Clean-up', time: 150, rivals: false, respawn: true, events: false, target: 0.3, hint: 'No rivals. Swallow 30% of the city before the clock runs out.' },
   battle: { name: 'Battle', time: 180, rivals: true, respawn: false, events: false, hint: 'No second chances. Be the last hole standing.' },
-  daily: { name: 'Daily city', time: 120, rivals: true, respawn: true, events: true, hint: 'Same city for everyone today. Your best score goes on the daily board.' }
+  daily: { name: 'Daily city', time: 120, rivals: true, respawn: true, events: true, hint: 'Same city for everyone today. Your best score goes on the daily board.' },
+  free: { name: 'Free roam', time: Infinity, rivals: false, respawn: true, events: false, free: true, hint: 'No rivals and no clock. Eat at your own pace and finish from the pause menu.' }
 };
 let MODE = MODES.classic;
 
@@ -1817,9 +1826,9 @@ function updateHud() {
     hud.fill.style.width = clamp((player.r - from) / (need - from), 0, 1) * 100 + '%';
     hud.next.textContent = `Next: ${next[1]} at ${(need * 2).toFixed(1)} m`;
   } else { hud.fill.style.width = '100%'; hud.next.textContent = 'Nothing is too big now'; }
-  const t = Math.max(0, Math.ceil(timeLeft));
+  const t = MODE.free ? Math.floor(round.playT) : Math.max(0, Math.ceil(timeLeft));   // Free roam counts up
   hud.timer.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
-  hud.timer.classList.toggle('low', t <= 10 && state === 'play');
+  hud.timer.classList.toggle('low', !MODE.free && t <= 10 && state === 'play');
   hud.combo.textContent = round.combo >= 3 && state === 'play' && round.playT - round.lastEat < COMBO_WINDOW ? `Combo ${round.combo}  x${comboMult().toFixed(2)}` : '';
   hud.buffs.textContent = Object.entries(player.buffs || {}).filter(([, v]) => v > 0).map(([k, v]) => `${POWERS[k].name} ${Math.ceil(v)}s`).join('  ');
   if (MODE === MODES.cleanup) {
@@ -1829,8 +1838,11 @@ function updateHud() {
   } else if (MODE === MODES.battle) {
     hud.goal.hidden = state !== 'play';
     hud.goal.textContent = `${holes.filter(h => h.inGame && !h.out).length} holes left`;
+  } else if (MODE.free) {
+    hud.goal.hidden = state !== 'play';
+    hud.goal.textContent = `City swallowed ${Math.floor(round.eatenPts / round.totalPts * 100)}%`;
   } else hud.goal.hidden = true;
-  if (MODE === MODES.cleanup) { $('board').hidden = true; return; }
+  if (!MODE.rivals) { $('board').hidden = true; return; }
   $('board').hidden = false;
   hud.list.innerHTML = ranking().map((h, i) =>
     `<li class="${h.player ? 'you' : ''} ${h.alive ? '' : 'out'}"><span class="rk">${i + 1}</span><span class="dot" style="background:${h.color}"></span><span>${esc(h.name)}</span><span>${MODE === MODES.battle ? (h.out ? 'out' : (h.r * 2).toFixed(0) + ' m') : h.points.toLocaleString()}</span></li>`
@@ -1945,10 +1957,16 @@ const MAP_IDS = Object.keys(MAPS);
 const dailyMap = () => MAP_IDS[hashStr('map ' + today()) % MAP_IDS.length];
 function chips(el, items, current, onPick, disabled) {
   el.innerHTML = items.map(([id, label]) => {
-    const lock = !unlocked(id), more = (UNLOCKS[id] || 0) - (save.rec.rounds || 0);
+    const lock = !unlocked(id), more = (UNLOCKS[id] || 0) - (save.rec.rounds || 0), price = lock && PRICED[id];
+    // A mode bought with coins stays tappable while locked: the tap opens its unlock card.
+    if (price) return `<button class="chip locked priced" type="button" data-id="${id}" aria-pressed="false"${disabled ? ' disabled' : ''} title="Unlock for ${price.toLocaleString()} coins" aria-label="${esc(label)}, locked, ${price.toLocaleString()} coins">${esc(label)} <span class="coin" aria-hidden="true"></span>${price.toLocaleString()}</button>`;
     return `<button class="chip${lock ? ' locked' : ''}" type="button" data-id="${id}" aria-pressed="${id === current}"${disabled || lock ? ' disabled' : ''}${lock ? ` title="Unlocks after ${more} more ${more === 1 ? 'round' : 'rounds'}" aria-label="${esc(label)}, locked"` : ''}>${esc(label)}</button>`;
   }).join('');
-  el.onclick = e => { const b = e.target.closest('.chip'); if (b && !b.disabled) onPick(b.dataset.id); };
+  el.onclick = e => {
+    const b = e.target.closest('.chip'); if (!b || b.disabled) return;
+    if (PRICED[b.dataset.id] && !unlocked(b.dataset.id)) { unlockId = b.dataset.id; openPanel('unlock'); return; }
+    onPick(b.dataset.id);
+  };
 }
 function renderMenu() {
   applySkin();
@@ -1984,7 +2002,7 @@ function renderMenu() {
 $('nameIn').addEventListener('input', e => { save.name = e.target.value.slice(0, 12); persist(); applySkin(); });
 $('nameIn').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); });
 
-let panelFrom = 'startScreen';
+let panelFrom = 'startScreen', unlockId = 'free';
 function openPanel(kind, from) {
   panelFrom = from || 'startScreen';
   $(panelFrom).hidden = true;
@@ -2015,6 +2033,19 @@ function renderPanel(kind) {
     });
     $('setSound').addEventListener('click', () => { toggleSound(); renderPanel('settings'); $('setSound').focus(); });
     $('setMusic').addEventListener('click', () => { toggleMusic(); renderPanel('settings'); $('setMusic').focus(); });
+  } else if (kind === 'unlock') {
+    const id = unlockId, m = MODES[id], price = PRICED[id], own = unlocked(id), short = price - save.coins;
+    title.textContent = m.name;
+    body.innerHTML = `<p class="sub">${esc(m.hint)}</p><p class="sub">Free roam rounds still pay coins, but they don't count for records or leaderboards.</p>`
+      + `<p class="sub"><span class="coin" aria-hidden="true"></span>You have ${save.coins.toLocaleString()} coins.</p>`
+      + (own ? '<p class="reward unlock">Unlocked!</p>'
+        : `<button class="btn" type="button" id="buyMode"${short > 0 ? ' disabled' : ''}>Unlock for ${price.toLocaleString()} coins</button>`
+          + (short > 0 ? `<p class="sub">${short.toLocaleString()} more coins to go. Every round pays coins, and challenges pay ${CHALLENGE_COINS} each.</p>` : ''));
+    if (!own) $('buyMode').addEventListener('click', () => {
+      if (save.coins < price || unlocked(id)) return;
+      save.coins -= price; save.bought.push(id); save.mode = id; persist(); chime();
+      renderPanel('unlock'); $('panelBack').focus();
+    });
   } else if (kind === 'skins') {
     title.textContent = 'Skins';
     body.innerHTML = `<p class="sub"><span class="coin" aria-hidden="true"></span>${save.coins.toLocaleString()} coins. Every round pays coins, and challenges pay ${CHALLENGE_COINS} each.</p><ul class="list">` + SKINS.map(k => {
@@ -2311,7 +2342,8 @@ function startGame() {
   const ev = weekEvent(), wk = ensureWeek();
   round.ev = ev.id;
   for (let i = 0; i < POWER_COUNT * (ev.id === 'power' ? 2 : 1); i++) spawnPower();
-  timeLeft = MODE.time;
+  timeLeft = MODE.time;   // Infinity in Free roam
+  const span = MODE.free ? 180 : MODE.time;   // when the week's events happen
   round.id++;
   round.combo = 0; round.lastEat = -9; round.bonusCoins = 0; round.playT = 0; round.result = null;
   round.tips = save.rec.rounds ? [] : FIRST_TIPS.filter(t => MODE.rivals || !t.rivals);
@@ -2326,19 +2358,20 @@ function startGame() {
     round.events = [{ at: MODE.time * 0.3, kind: kinds[0] }, { at: MODE.time * 0.62, kind: kinds[1] }];
   }
   // the week's event adds its own round events, in every mode
-  if (ev.id === 'golden') round.events.push({ at: MODE.time * 0.15, kind: 'golden' }, { at: MODE.time * 0.8, kind: 'golden' });
-  if (ev.id === 'rush') round.events.push({ at: MODE.time * 0.08, kind: 'rush' });
+  if (ev.id === 'golden') round.events.push({ at: span * 0.15, kind: 'golden' }, { at: span * 0.8, kind: 'golden' });
+  if (ev.id === 'rush') round.events.push({ at: span * 0.08, kind: 'rush' });
   round.events.sort((a, b) => a.at - b.at);
   snow.visible = !!MAP.snowy;
   state = 'play'; paused = false;
   ads.menu(false);
   $('startScreen').hidden = true; $('endScreen').hidden = true; $('panelScreen').hidden = true; $('pauseScreen').hidden = true;
   $('pauseBtn').hidden = false;
+  $('finishBtn').hidden = !MODE.free;
   if (!audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audio = null; } }
   if (audio && audio.state === 'suspended') audio.resume();
   startMusic();
   if (!wk.seen && save.rec.rounds) { wk.seen = true; persist(); showToast(`${ev.name}! ${ev.rule}`, 4); }
-  else showToast(MODE === MODES.cleanup ? `Swallow ${Math.round(MODE.target * 100)}% of ${MAP.name}` : MODE === MODES.battle ? 'Last hole standing wins' : 'Swallow the small stuff first', 2.5);
+  else showToast(MODE.free ? 'No rivals, no clock. Pause to finish' : MODE === MODES.cleanup ? `Swallow ${Math.round(MODE.target * 100)}% of ${MAP.name}` : MODE === MODES.battle ? 'Last hole standing wins' : 'Swallow the small stuff first', 2.5);
   canvas.focus();
 }
 function endGame(outcome) {
@@ -2351,31 +2384,34 @@ function endGame(outcome) {
   wantShot = true;
   const rk = ranking();
   const pos = rk.indexOf(player) + 1, rs = round.rs;
-  const won = outcome === 'won' || (MODE !== MODES.cleanup && !outcome && pos === 1);
+  const won = outcome === 'won' || (MODE.rivals && !outcome && pos === 1);
+  // Free roam has no clock, so its scores would beat every timed round: no records from it.
+  const noRecord = round.revived || MODE.free;
   let title = pos === 1 ? 'Biggest hole in town' : "Time's up";
   if (MODE === MODES.cleanup) title = outcome === 'won' ? 'City cleaned up' : "Time's up";
+  if (MODE.free) title = 'Nice roam';
   if (MODE === MODES.battle) title = outcome === 'won' ? 'Last hole standing' : outcome === 'lost' ? 'Swallowed' : pos === 1 ? 'Still the biggest' : "Time's up";
   $('endTitle').textContent = title;
-  $('stRank').textContent = MODE === MODES.cleanup ? Math.floor(round.eatenPts / round.totalPts * 100) + '%' : '#' + pos;
-  $('stRank').nextElementSibling.textContent = MODE === MODES.cleanup ? 'Swallowed' : 'Rank';
+  $('stRank').textContent = !MODE.rivals ? Math.floor(round.eatenPts / round.totalPts * 100) + '%' : '#' + pos;
+  $('stRank').nextElementSibling.textContent = !MODE.rivals ? 'Swallowed' : 'Rank';
   $('stPts').textContent = player.points.toLocaleString();
   $('stSize').textContent = (player.r * 2).toFixed(1) + ' m';
   const line = player.biggest ? `You swallowed ${player.eaten.toLocaleString()} things. The biggest was ${an(player.biggest.label.toLowerCase())}.` : 'You did not swallow anything this time.';
   $('stBiggest').textContent = line;
-  $('endList').hidden = MODE === MODES.cleanup;
+  $('endList').hidden = !MODE.rivals;
   $('endList').innerHTML = rk.map((h, i) =>
     `<li class="${h.player ? 'you' : ''}"><span>${i + 1}</span><span class="dot" style="background:${h.color}"></span><span>${esc(h.name)}</span><span>${MODE === MODES.battle ? (h.out ? 'out' : (h.r * 2).toFixed(1) + ' m') : h.points.toLocaleString()}</span></li>`
   ).join('');
 
   // stats, coins, records, challenges
   rs.points = player.points; rs.width = player.r * 2;
-  if (pos <= 3 && MODE !== MODES.cleanup) rs.top3 = 1;
+  if (pos <= 3 && MODE.rivals) rs.top3 = 1;
   if (MODE === MODES.battle && won) rs.battleWin = 1;
   if (MODE === MODES.cleanup && outcome === 'won') rs.cleanWin = 1;
   // Coins grow with the square root of the score, so a great round pays more but not
   // several times more: about 200 for a typical win, while every skin together costs 4,650.
   let coins = Math.round(2 * Math.sqrt(player.points)) + round.bonusCoins;
-  if (MODE !== MODES.cleanup) coins += [60, 40, 30, 20, 10, 10, 10, 10][pos - 1] || 0;
+  if (MODE.rivals) coins += [60, 40, 30, 20, 10, 10, 10, 10][pos - 1] || 0;
   if (rs.battleWin) coins += 100;
   if (rs.cleanWin) coins += 80;
   if (round.ev === 'night' && rs.night) coins = Math.round(coins * 1.5);
@@ -2386,12 +2422,12 @@ function endGame(outcome) {
   const R = save.rec;
   R.rounds++; if (won) R.wins++;
   const opened = Object.keys(UNLOCKS).filter(id => UNLOCKS[id] === R.rounds);
-  if (player.points > R.points && !round.revived) { if (R.points) news.push('best score'); R.points = player.points; }
+  if (player.points > R.points && !noRecord) { if (R.points) news.push('best score'); R.points = player.points; }
   // Revived rounds don't count for records that go on the leaderboards.
-  if (rs.width > R.width && !round.revived) { if (R.width) news.push('widest hole'); R.width = rs.width; }
+  if (rs.width > R.width && !noRecord) { if (R.width) news.push('widest hole'); R.width = rs.width; }
   if (rs.combo > R.combo) R.combo = rs.combo;
   if (player.biggest && player.biggest.vol > R.bigVol) { R.bigVol = player.biggest.vol; R.bigLabel = player.biggest.label; }
-  if (player.points > (save.best[save.mode] || 0) && !round.revived) save.best[save.mode] = player.points;
+  if (player.points > (save.best[save.mode] || 0) && !noRecord) save.best[save.mode] = player.points;
   if (!save.maps.includes(rs.map)) save.maps.push(rs.map);
   const F = save.feats;
   if (rs.battleWin) F.battle = 1;
@@ -2411,6 +2447,7 @@ function endGame(outcome) {
   if (round.pages.length) reward += ` Book page done: ${round.pages.join(', ')}.`;
   if (weekPrize) reward += ` ${weekEvent().name} goal done (+${weekPrize})!`;
   if (round.revived) reward += " Revived rounds don't go on the leaderboards.";
+  if (MODE.free) reward += " Free roam doesn't count for records.";
   $('stReward').textContent = reward;
   round.payout = coins;
   offerDouble();
@@ -2420,7 +2457,7 @@ function endGame(outcome) {
   $('stNext').textContent = nextGoals();
   showReminderAsk();
   reminder.plan();
-  round.result = { rank: MODE === MODES.cleanup ? Math.floor(round.eatenPts / round.totalPts * 100) + '%' : '#' + pos, points: player.points, width: rs.width, line };
+  round.result = { rank: !MODE.rivals ? Math.floor(round.eatenPts / round.totalPts * 100) + '%' : '#' + pos, points: player.points, width: rs.width, line };
   games.sync();
   if (MODE === MODES.daily) games.daily(player.points);
   if (MODE === MODES.daily) {
@@ -2443,7 +2480,7 @@ function pauseGame() {
   stopMusic();
   keys.clear(); ptr.touch = false; ptr.id = null; stick.hidden = knob.hidden = true;
   updateHud();
-  $('pauseInfo').textContent = `${hud.timer.textContent} left, ${player.points.toLocaleString()} points so far.`;
+  $('pauseInfo').textContent = `${hud.timer.textContent} ${MODE.free ? 'played' : 'left'}, ${player.points.toLocaleString()} points so far.`;
   $('pauseBtn').hidden = true;
   $('pauseScreen').hidden = false;
   setTimeout(() => $('resumeBtn').focus(), 50);
@@ -2470,6 +2507,7 @@ $('pauseBtn').addEventListener('click', pauseGame);
 $('resumeBtn').addEventListener('click', resumeGame);
 $('restartBtn').addEventListener('click', startGame);
 $('quitBtn').addEventListener('click', quitToMenu);
+$('finishBtn').addEventListener('click', () => endGame('free'));
 $('pauseSettingsBtn').addEventListener('click', () => openPanel('settings', 'pauseScreen'));
 window.addEventListener('keydown', e => {
   if (e.key !== 'Escape' && e.key.toLowerCase() !== 'p' || e.repeat || state !== 'play') return;
@@ -2876,7 +2914,7 @@ function step(dt) {
   const playing = state === 'play';
   if (playing) {
     timeLeft -= dt; round.playT += dt;
-    while (round.events.length && MODE.time - timeLeft >= round.events[0].at) runEvent(round.events.shift().kind);
+    while (round.events.length && round.playT >= round.events[0].at) runEvent(round.events.shift().kind);
     if (round.tips.length && round.playT >= round.tips[0].at && toastT <= 0) showToast(round.tips.shift().text, 3.5);
     if (timeLeft <= 0) { timeLeft = 0; endGame(); }
     if (MODE === MODES.cleanup && round.eatenPts >= round.totalPts * MODE.target) endGame('won');
@@ -3175,7 +3213,9 @@ function frame(now) {
   }
   updateLabels();
   const [t0, t1] = round.tod;
-  applyTimeOfDay(state === 'play' ? t0 + (t1 - t0) * (1 - timeLeft / MODE.time) : state === 'over' ? t1 : t0 + 0.2);
+  // Free roam has no end, so its sky drifts to dusk and back again.
+  const dayF = MODE.free ? 0.5 - 0.5 * Math.cos(round.playT / FREE_DAY * Math.PI * 2) : 1 - timeLeft / MODE.time;
+  applyTimeOfDay(state === 'play' ? t0 + (t1 - t0) * dayF : state === 'over' ? t1 : t0 + 0.2);
   placeSun(camLook.x, camLook.z, state === 'menu' ? 6 : player.r);
   updateCityLights();
   if (!paused) updateSnow(dt);
