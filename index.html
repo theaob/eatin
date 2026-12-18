@@ -128,10 +128,12 @@ h2.big { font-family: var(--font-display); font-weight: 800; font-size: 40px; ma
 .swatch::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--pit, #1f2638); }
 .bar { height: 6px; background: rgba(255,255,255,.1); border-radius: 99px; overflow: hidden; margin-top: 4px; }
 .bar i { display: block; height: 100%; background: var(--neon); border-radius: 99px; }
-.book { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.book { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
 .book li { background: var(--well); border: 1.5px solid var(--well-line); border-radius: 12px; padding: 6px 9px; font-size: 13px; color: #fff; font-weight: 800; }
 .book li span { display: block; font-size: 11px; color: var(--muted); font-weight: 700; }
 .book li.lock { color: #6f699c; background: rgba(0,0,0,.2); }
+.book li img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; margin: 0 0 4px; border-radius: 9px; background: radial-gradient(circle at 50% 60%, rgba(60,255,220,.16), rgba(255,79,216,.06) 55%, transparent 72%); }
+.book li.lock img { background: radial-gradient(circle at 50% 60%, rgba(255,255,255,.05), transparent 70%); opacity: .8; }
 .sub { margin: 0; font-size: 13px; color: var(--muted); }
 .reward { margin: 0; padding: 9px 12px; background: rgba(255,209,102,.1); border: 1.5px solid rgba(255,209,102,.55); border-radius: 12px; font-size: 14px; color: #fff; font-weight: 800; line-height: 1.45; }
 .panel-body { display: grid; gap: 10px; max-height: min(60vh, 520px); overflow-y: auto; }
@@ -1917,6 +1919,76 @@ const BOOK = [
   ['Round events', ['Parade float']]
 ];
 
+// Book pictures: each entry is drawn once from its real model on a small offscreen renderer, then kept as an image.
+const BOOK_MODELS = {
+  'Pedestrian': 'person', 'Flower': 'flower', 'Traffic cone': 'cone', 'Fire hydrant': 'hydrant', 'Trash can': 'bin',
+  'Bush': 'bush', 'Bench': 'bench', 'Fence': 'fence', 'Street lamp': 'lamp', 'Tree': 'tree', 'Food kiosk': 'kiosk',
+  'Car': 'car', 'Fountain': 'fountain', 'House': 'house', 'City bus': 'bus',
+  'Shop building': () => MAKERS.building(9, 9, 12), 'Apartment block': () => MAKERS.building(11, 10, 24), 'Office tower': () => MAKERS.building(12, 12, 38),
+  'Stadium': 'stadium', 'Beach towel': 'towel', 'Beach ball': 'ball', 'Surfboard': 'surfboard', 'Sandcastle': 'sandcastle',
+  'Ice cream cart': 'icecream', 'Beach umbrella': 'umbrella', 'Palm tree': 'palm', 'Lifeguard tower': 'lifeguard', 'Lighthouse': 'lighthouse',
+  'Balloon': 'balloon', 'Mascot': 'mascot', 'Bumper car': 'bumper', 'Teacup': 'teacup', 'Picnic table': 'picnic', 'Drop tower': 'droptower',
+  'Carousel': 'carousel', 'Roller coaster': 'coaster', 'Ferris wheel': 'ferris',
+  'Sled': 'sled', 'Snowman': 'snowman', 'Pine tree': 'pine', 'Ice castle': 'icecastle', 'Parade float': 'float'
+};
+const bookThumbs = new Map();   // label + found/locked -> data URL
+const THUMB_PX = 144;
+let thumbRig = null;
+function thumbSetup() {
+  if (thumbRig) return thumbRig;
+  const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  r.setPixelRatio(1); r.setSize(THUMB_PX, THUMB_PX, false); r.setClearColor(0x000000, 0);
+  r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
+  const sc = new THREE.Scene();
+  sc.add(new THREE.HemisphereLight(0xeaf6ff, 0x8f9b7c, 0.75));
+  const sun = new THREE.DirectionalLight(0xfff2dc, 0.85); sun.position.set(4, 9, 6); sc.add(sun);
+  const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 500);
+  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x2c2758 });
+  return (thumbRig = { r, sc, cam, shadowMat });
+}
+function thumbFor(label, found) {
+  const key = label + (found ? '' : '?');
+  if (bookThumbs.has(key)) return bookThumbs.get(key);
+  const how = BOOK_MODELS[label];
+  if (!how) return null;
+  const { r, sc, cam, shadowMat } = thumbSetup();
+  const keep = random; random = Math.random;       // keep the seeded Daily city's numbers untouched
+  let made;
+  try { made = typeof how === 'function' ? how() : MAKERS[how](); } finally { random = keep; }
+  const m = made.mesh;
+  m.rotation.y = -0.6;
+  if (!found) m.traverse(c => { if (c.isMesh) c.material = shadowMat; });
+  sc.add(m);
+  m.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(m), sphere = box.getBoundingSphere(new THREE.Sphere());
+  const dist = sphere.radius / Math.sin(THREE.MathUtils.degToRad(cam.fov / 2)) * 1.02;
+  const dir = new THREE.Vector3(0.15, 0.55, 1).normalize();
+  cam.position.copy(sphere.center).addScaledVector(dir, dist);
+  cam.near = dist / 20; cam.far = dist * 3; cam.updateProjectionMatrix();
+  cam.lookAt(sphere.center);
+  r.render(sc, cam);
+  const url = r.domElement.toDataURL('image/png');
+  sc.remove(m);
+  m.traverse(c => { if (c.isMesh && !c.geometry.userData.shared) c.geometry.dispose(); });
+  bookThumbs.set(key, url);
+  return url;
+}
+// Fill the book's pictures a few per frame so the panel opens at once.
+function paintBookThumbs(body) {
+  const todo = [...body.querySelectorAll('img[data-thumb]')];
+  const step = () => {
+    if ($('panelScreen').hidden) return;
+    const t0 = performance.now();
+    while (todo.length && performance.now() - t0 < 12) {
+      const img = todo.shift();
+      if (!img.isConnected) continue;
+      try { const url = thumbFor(img.dataset.thumb, img.dataset.found === '1'); if (url) img.src = url; } catch (e) {}
+    }
+    if (todo.length) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 // ---------- daily leaderboard (shared, only inside Claude) ----------
 const lb = { db: null, uid: null };
 (async () => {
@@ -2049,9 +2121,10 @@ function renderPanel(kind) {
     title.textContent = 'Book';
     body.innerHTML = `<p class="sub">${got} of ${all} things found. Swallow something new to fill its page, and finish a page for bonus coins.</p>` + BOOK.map(([where, list]) =>
       `<div class="label">${where} · ${list.every(x => save.book[x]) ? 'done' : `${list.filter(x => save.book[x]).length}/${list.length}, +${pageCoins(list)} coins`}</div><ul class="book">` + list.map(x => save.book[x]
-        ? `<li>${esc(x)}<span>${save.book[x].toLocaleString()} swallowed</span></li>`
-        : `<li class="lock">???<span>not found yet</span></li>`).join('') + '</ul>').join('');
+        ? `<li><img data-thumb="${esc(x)}" data-found="1" alt="">${esc(x)}<span>${save.book[x].toLocaleString()} swallowed</span></li>`
+        : `<li class="lock"><img data-thumb="${esc(x)}" data-found="0" alt="">???<span>not found yet</span></li>`).join('') + '</ul>').join('');
     body.onclick = null;
+    paintBookThumbs(body);
   } else if (kind === 'leaders') {
     title.textContent = 'Daily board';
     body.innerHTML = `<p class="sub">Best Daily city scores for ${today()} (${MAPS[dailyMap()].name}).</p><p class="sub" id="lbStatus">Loading…</p><ol class="results" id="lbList"></ol>`;
