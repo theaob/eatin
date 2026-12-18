@@ -10,3 +10,5 @@ android/*.aab
 # Signing keys: kept out of the repo
 android/debug.keystore
 signing/
+android/play-games/icons/
+android/play-games/*.zip

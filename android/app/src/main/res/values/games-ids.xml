@@ -47,6 +47,12 @@
     <string name="achievement_solid_gold" translatable="false"></string>
     <!--achievement Collector-->
     <string name="achievement_collector" translatable="false"></string>
+    <!--achievement On a roll-->
+    <string name="achievement_on_a_roll" translatable="false"></string>
+    <!--achievement Devoted-->
+    <string name="achievement_devoted" translatable="false"></string>
+    <!--achievement Weekly winner-->
+    <string name="achievement_weekly_winner" translatable="false"></string>
     <!--achievement Regular-->
     <string name="achievement_regular" translatable="false"></string>
     <!--achievement Bottomless-->

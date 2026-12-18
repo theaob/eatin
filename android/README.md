@@ -86,32 +86,40 @@ every sign-in and every round, so progress from before sign-in is not lost.
    Leaders opens the list of all five. Play Games keeps daily, weekly and
    all-time views of each board; its "today" resets at midnight Pacific
    time, while the Daily city changes at midnight UTC.
-5. **Achievements.** Under Achievements, create these (an icon for each is
-   required; at least 5 are needed to publish):
+5. **Achievements.** Under Achievements, press **Import achievements** and
+   upload `eatin-achievements.zip`. It holds all 21 achievements with their
+   icons (925 of the 1000 points), and they arrive as drafts.
+   `play-games/` makes the zip: `node render.js icons` draws the 512x512
+   icons, then `python3 achievements.py icons` writes the zip. The list lives
+   in `achievements.py`; a new achievement also needs an entry in
+   `ACHIEVEMENTS` or `STEPPED` in `../index.html` and in `games-ids.xml`.
 
-   | Name | Description | Type |
-   | --- | --- | --- |
-   | First round | Finish your first round. | Standard |
-   | Winner | Win a round. | Standard |
-   | Last hole standing | Win a Battle. | Standard |
-   | Spotless | Finish a Clean-up. | Standard |
-   | Black hole | Grow 20 m wide. | Standard |
-   | Supermassive | Grow 40 m wide. | Standard |
-   | High score | Score 10,000 points in one round. | Standard |
-   | Combo master | Reach a 40 combo. | Standard |
-   | Sightseer | Swallow a landmark. | Standard |
-   | Golden snack | Swallow a golden object. | Standard |
-   | Rival eater | Swallow a rival hole. | Standard |
-   | World tour | Play on every map. | Standard |
-   | New look | Buy a skin. | Standard |
-   | Solid gold | Buy the Solid gold skin. | Standard |
-   | Collector | Fill your whole collection book. | Standard |
-   | Regular | Play 50 rounds. | Incremental, 50 steps |
-   | Bottomless | Swallow 10,000 things. | Incremental, 10000 steps |
-   | Challenger | Finish 30 daily challenges. | Incremental, 30 steps |
+   | Name | Description | Type | Points |
+   | --- | --- | --- | --- |
+   | First round | Finish your first round. | Standard | 5 |
+   | Winner | Win a round. | Standard | 10 |
+   | Last hole standing | Win a Battle. | Standard | 30 |
+   | Spotless | Finish a Clean-up. | Standard | 30 |
+   | Black hole | Grow 20 m wide. | Standard | 25 |
+   | Supermassive | Grow 40 m wide. | Standard | 60 |
+   | High score | Score 10000 points in one round. | Standard | 50 |
+   | Combo master | Reach a 40 combo. | Standard | 40 |
+   | Sightseer | Swallow a landmark. | Standard | 30 |
+   | Golden snack | Swallow a golden object. | Standard | 20 |
+   | Rival eater | Swallow a rival hole. | Standard | 20 |
+   | World tour | Play on every map. | Standard | 40 |
+   | New look | Buy a skin. | Standard | 15 |
+   | Solid gold | Buy the Solid gold skin. | Standard | 75 |
+   | Collector | Fill your whole collection book. | Standard | 100 |
+   | Regular | Play 50 rounds. | Incremental, 50 steps | 50 |
+   | Bottomless | Swallow 10000 things. | Incremental, 10000 steps | 75 |
+   | Challenger | Finish 30 daily challenges. | Incremental, 30 steps | 60 |
+   | On a roll | Play 7 days in a row. | Standard | 50 |
+   | Devoted | Play 30 days in a row. | Standard | 100 |
+   | Weekly winner | Finish a weekly event goal. | Standard | 40 |
 
-   If you rename one, rename its `achievement_<key>` string to match the
-   key in `ACHIEVEMENTS`/`STEPPED`, or the other way round.
+   Published achievements can't be deleted, and their type can't change.
+
 6. **IDs into the app.** On the configuration page press **Get resources**,
    copy the Android XML, paste it over `app/src/main/res/values/games-ids.xml`
    and push. Check the names in it match the placeholder file.
