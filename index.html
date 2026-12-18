@@ -402,7 +402,7 @@ function applyWeek(rs) {   // returns the prize if this round finished the goal
   if (w.done) return 0;
   w.prog += ev.sum(rs) || 0;
   if (w.prog < ev.goal) return 0;
-  w.done = true; save.coins += WEEK_COINS;
+  w.done = true; save.coins += WEEK_COINS; save.rec.weeks = (save.rec.weeks || 0) + 1;
   return WEEK_COINS;
 }
 
@@ -2299,7 +2299,10 @@ const ACHIEVEMENTS = {   // key (Play Console name, lower case with _) -> unlock
   world_tour: () => MAP_IDS.every(m => save.maps.includes(m)),
   new_look: () => save.owned.length > 1,
   solid_gold: () => save.owned.includes('gold'),
-  collector: () => BOOK.every(([, list]) => list.every(x => save.book[x]))
+  collector: () => BOOK.every(([, list]) => list.every(x => save.book[x])),
+  on_a_roll: () => (save.streak.best || 0) >= 7,
+  devoted: () => (save.streak.best || 0) >= 30,
+  weekly_winner: () => (save.rec.weeks || 0) >= 1 || !!(save.week && save.week.done)
 };
 const STEPPED = {        // incremental achievements: key -> steps so far
   regular: () => save.rec.rounds,                                         // 50 rounds
