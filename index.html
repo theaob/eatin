@@ -2453,6 +2453,9 @@ function startGame() {
 function endGame(outcome) {
   if (state !== 'play') return;
   state = 'over'; paused = false;
+  // Things already falling at the buzzer count now, so the results match the HUD and
+  // the ranking doesn't change after it is shown. finishSwallow skips them later.
+  for (const o of objects) if (o.alive && o.falling && !o.scored) { o.scored = true; o.hole.points += o.points; }
   $('pauseBtn').hidden = true; $('pauseScreen').hidden = true;
   stopMusic();
   ads.rounds++;
@@ -2460,7 +2463,8 @@ function endGame(outcome) {
   wantShot = true;
   const rk = ranking();
   const pos = rk.indexOf(player) + 1, rs = round.rs;
-  const won = outcome === 'won' || (MODE.rivals && !outcome && pos === 1);
+  // In Battle only the last hole standing wins; being the biggest when time runs out is not a win.
+  const won = outcome === 'won' || (MODE.rivals && !outcome && pos === 1 && MODE !== MODES.battle);
   // Free roam has no clock, so its scores would beat every timed round: no records from it.
   const noRecord = round.revived || MODE.free;
   let title = pos === 1 ? 'Biggest hole in town' : "Time's up";
@@ -2714,7 +2718,9 @@ function updatePowers(dt) {
     }
   }
 }
-// A magnet pulls things that fit toward the hole, lifting them off their paths.
+// A magnet pulls things that fit toward the hole. Moving things stop while held, and the
+// pull is kept as an offset from their path, so whatever gets away eases back onto its
+// lane or walk when the magnet lets go instead of standing still for the rest of the round.
 function magnetPull(h, dt) {
   const reach = h.r * 1.6 + 4, fit = h.r * fitOf(h);
   for (const o of objects) {
@@ -2723,9 +2729,13 @@ function magnetPull(h, dt) {
     if (Math.abs(dx) > reach || Math.abs(dz) > reach) continue;
     const d = Math.hypot(dx, dz);
     if (d > reach || d < 0.01) continue;
-    if (o.move) { o.move = null; o.mvx = o.mvz = 0; }
-    const sp = Math.min(d, (8 + h.r) * dt);
-    o.x += dx / d * sp; o.z += dz / d * sp;
+    const sp = Math.min(d, (8 + h.r) * dt), px = dx / d * sp, pz = dz / d * sp;
+    o.x += px; o.z += pz;
+    if (o.move) {
+      o.tug = 0.15; o.offX = (o.offX || 0) + px; o.offZ = (o.offZ || 0) + pz;
+      o.mvx = px / dt; o.mvz = pz / dt;
+      if (o.move.type === 'drive') o.move.v = 0;
+    }
     o.mesh.position.x = o.x; o.mesh.position.z = o.z;
   }
 }
@@ -2861,6 +2871,9 @@ function moveObjects(dt) {
   for (const o of objects) {
     if (!o.alive || o.falling || !o.move) continue;
     const m = o.move, px0 = o.x, pz0 = o.z, odt = dt;
+    if (o.tug > 0) { o.tug -= dt; continue; }   // held by a magnet
+    const ox = o.offX || 0, oz = o.offZ || 0;
+    if (ox || oz) { o.x -= ox; o.z -= oz; }     // move along the path, then add back the pull
     dt = odt * o.dil;
     if (m.type === 'drive') {
       m.v = m.want < m.v ? Math.max(m.want, m.v - 2.2 * BRAKE * dt) : Math.min(m.want, m.v + 6 * dt);
@@ -2897,6 +2910,11 @@ function moveObjects(dt) {
       if (Math.abs(o.z - m.cz) > m.lim) { m.vz *= -1; o.z = m.cz + Math.sign(o.z - m.cz) * m.lim; }
       o.yaw = Math.atan2(m.vx, m.vz);
       o.mesh.rotation.y = o.yaw;
+    }
+    if (ox || oz) {
+      const k = Math.exp(-1.5 * odt), nx = ox * k, nz = oz * k, done = Math.abs(nx) + Math.abs(nz) < 0.02;
+      o.offX = done ? 0 : nx; o.offZ = done ? 0 : nz;
+      o.x += o.offX; o.z += o.offZ;
     }
     o.mesh.position.x = o.x; o.mesh.position.z = o.z;
     o.mvx = (o.x - px0) / odt; o.mvz = (o.z - pz0) / odt;
@@ -2949,6 +2967,7 @@ function finishSwallow(o) {
   const h = o.hole;
   o.alive = false; scene.remove(o.mesh);
   for (const [m] of o.mats) m.dispose();
+  if (o.scored) return;   // counted when the round ended
   h.r2 += o.grow * (h.player ? EASY.playerGrow * (round.ev === 'appetite' ? 1.15 : 1) : EASY.botGrow) * growTaper(h.r, h.player ? EASY.playerTaper : EASY.botTaper);
   round.eatenPts += o.points;
   h.eaten++;
@@ -3252,7 +3271,8 @@ function renderWithLensing() {
     u.shapes.value[n].set(Math.max(1, rx * pr), Math.max(1, ry * pr));
     n++;
   }
-  if (!n) { renderer.render(scene, camera); return; }
+  perf.lensOn = n > 0;
+  if (!n || perf.noLens) { renderer.render(scene, camera); return; }
   renderer.getDrawingBufferSize(lens.size);
   if (lens.rt.width !== lens.size.x || lens.rt.height !== lens.size.y) lens.rt.setSize(lens.size.x, lens.size.y);
   u.res.value.copy(lens.size); u.count.value = n;
@@ -3264,8 +3284,18 @@ function renderWithLensing() {
 
 let last = performance.now(), elapsed = 0;
 // If the first seconds of play run slowly, turn real-time shadows off (everything else stays).
-const perf = { frames: 0, time: 0, checked: false };
+// The lensing pass only starts once a hole turns into a black hole, so it gets its own check:
+// if the game is slow over the first seconds it is on, the warp is dropped (the disk and glow stay).
+const perf = { frames: 0, time: 0, checked: false, lensOn: false, noLens: false, lensFrames: 0, lensTime: 0, lensChecked: false };
+function watchLensing(rawDt) {
+  if (perf.lensChecked || !perf.lensOn || state !== 'play' || paused || rawDt > 0.5) return;
+  perf.lensFrames++; perf.lensTime += rawDt;
+  if (perf.lensTime < 4) return;
+  perf.lensChecked = true;
+  if (perf.lensFrames / perf.lensTime < 26) perf.noLens = true;
+}
 function watchPerformance(rawDt) {
+  watchLensing(rawDt);
   if (perf.checked || state !== 'play' || paused) return;
   perf.frames++; perf.time += rawDt;
   if (perf.time < 4) return;
@@ -3311,6 +3341,6 @@ updateHud();
 requestAnimationFrame(frame);
 
 // test hook
-window.__eatIn = { holes, save, round, runEvent, get pups() { return pups; }, get mode() { return MODE; }, get map() { return MAP; }, endGame, get objects() { return objects; }, botIntent, startGame, get state() { return state; }, set auto(v) { autoPlayer = v; }, set timeScale(v) { timeScale = v; }, set keepShadows(v) { perf.checked = v; }, get shadows() { return renderer.shadowMap.enabled; }, set time(v) { timeLeft = v; }, pause: pauseGame, resume: resumeGame, get paused() { return paused; } };
+window.__eatIn = { holes, save, round, runEvent, get pups() { return pups; }, get mode() { return MODE; }, get map() { return MAP; }, endGame, get objects() { return objects; }, botIntent, startGame, get state() { return state; }, set auto(v) { autoPlayer = v; }, set timeScale(v) { timeScale = v; }, set keepShadows(v) { perf.checked = v; perf.lensChecked = v; }, get lensing() { return !perf.noLens; }, get shadows() { return renderer.shadowMap.enabled; }, set time(v) { timeLeft = v; }, pause: pauseGame, resume: resumeGame, get paused() { return paused; } };
 })();
 </script>
